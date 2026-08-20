@@ -1,0 +1,182 @@
+{% extends "dashboard/base.html" %}
+{% block title %}{{ sub.phone_number }} — KPI Chat{% endblock %}
+
+{% block topbar_title %}Submission Detail{% endblock %}
+
+{% block topbar_actions %}
+  <a class="btn btn-ghost" href="{% url 'dashboard:submissions' %}">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    Back
+  </a>
+{% endblock %}
+
+{% block content %}
+
+<!-- Page Header -->
+<div class="page-header">
+  <div>
+    <h1 class="page-title">{{ sub.phone_number }}</h1>
+    <div class="page-subtitle">{{ list_name }}</div>
+  </div>
+  <form method="post" action="{% url 'dashboard:reset_submission' sub.phone_number %}"
+        onsubmit="return confirm('Reset all data for {{ sub.phone_number }}? This permanently deletes the submission, conversation state, and all logs.');">
+    {% csrf_token %}
+    <button type="submit" class="btn danger">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+        <path d="M10 11v6"/><path d="M14 11v6"/>
+        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+      </svg>
+      Reset Submission
+    </button>
+  </form>
+</div>
+
+<!-- Meta Cards -->
+<div class="meta-cards">
+  <div class="meta-card">
+    <div class="meta-card-label">KPI List</div>
+    <div class="meta-card-value">{{ list_name }}</div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">Status</div>
+    <div class="meta-card-value"><span class="pill {{ sub.status }}">{{ sub.status }}</span></div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">Started</div>
+    <div class="meta-card-value text-sm">{{ sub.created_at|date:"Y-m-d H:i:s" }}</div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">Last Updated</div>
+    <div class="meta-card-value text-sm">{{ sub.updated_at|date:"Y-m-d H:i:s" }}</div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">Completed</div>
+    <div class="meta-card-value text-sm">{{ sub.completed_at|date:"Y-m-d H:i:s"|default:"—" }}</div>
+  </div>
+  {% if conv %}
+  <div class="meta-card">
+    <div class="meta-card-label">Turns</div>
+    <div class="meta-card-value">{{ conv.turn_count }}</div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">Last Asked KPI</div>
+    <div class="meta-card-value text-sm">{{ conv.last_asked_kpi|default:"—" }}</div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">Pass Number</div>
+    <div class="meta-card-value">{{ conv.pass_number }}</div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- KPI Values Table -->
+<div class="section-header">
+  <div class="section-title">KPI Values</div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>KPI (Urdu)</th>
+        <th>KPI (English)</th>
+        <th>Value</th>
+        <th>State</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for group in groups %}
+      <tr class="kpi-category">
+        <td colspan="4">{{ group.category.name_ur }} — {{ group.category.name_en }}</td>
+      </tr>
+        {% for entry in group.items %}
+        <tr>
+          <td class="urdu">{{ entry.item.name_ur }}</td>
+          <td>{{ entry.item.name_en }}</td>
+          <td>{{ entry.value|default_if_none:"" }}</td>
+          <td><span class="pill {{ entry.state }}">{{ entry.state }}</span></td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Turn Logs -->
+<div class="section-header">
+  <div class="section-title">Turn Logs</div>
+  <span class="text-muted text-sm">{{ turn_rows|length }} turn{{ turn_rows|length|pluralize }}</span>
+</div>
+
+{% for row in turn_rows %}
+<div class="turn-card">
+  <div class="turn-card-header">
+    <span class="turn-number">Turn {{ row.turn.turn_number }}</span>
+    <div class="turn-meta">
+      <span class="turn-time">{{ row.turn.created_at|date:"Y-m-d H:i:s" }}</span>
+      <span class="pill {{ row.turn.case_detected }}">{{ row.turn.case_detected }}</span>
+      {% if row.turn.duration_ms %}
+      <span class="timing-badge">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        {{ row.turn.duration_ms }} ms
+      </span>
+      {% endif %}
+      {% if row.turn.llm_tokens_used %}
+      <span class="token-badge">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        {{ row.turn.llm_tokens_used }} tokens
+      </span>
+      {% endif %}
+    </div>
+    <a class="btn" href="{% url 'dashboard:turn_detail' row.turn.id %}">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      Full Trace
+    </a>
+  </div>
+
+  <div class="turn-card-body">
+    <div>
+      <div class="turn-field-label">Incoming Message</div>
+      <div class="turn-field-value urdu">{{ row.turn.incoming_message }}</div>
+    </div>
+    <div>
+      <div class="turn-field-label">Reply Sent</div>
+      <div class="turn-field-value urdu">{{ row.turn.reply_sent }}</div>
+    </div>
+    <div class="turn-field-full">
+      <div class="turn-field-label">Extracted KPIs</div>
+      <details>
+        <summary>Show extracted JSON</summary>
+        <pre>{{ row.extracted_pretty }}</pre>
+      </details>
+    </div>
+    <div class="turn-field-full">
+      <div class="turn-field-label">Node Path</div>
+      <div class="node-chips">
+        {% for node in row.turn.nodes_executed %}
+        <span class="node-chip">{{ node }}</span>
+        {% if not forloop.last %}<span class="node-arrow">→</span>{% endif %}
+        {% empty %}
+        <span class="text-muted text-sm">—</span>
+        {% endfor %}
+      </div>
+    </div>
+    {% if row.turn.error %}
+    <div class="turn-field-full">
+      <div class="turn-field-label">Error</div>
+      <div class="turn-field-value" style="color: var(--color-danger);">{{ row.turn.error }}</div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% empty %}
+<div class="table-wrap">
+  <div class="table-empty">
+    <div class="table-empty-icon">💬</div>
+    <p>No turns yet for this submission.</p>
+  </div>
+</div>
+{% endfor %}
+
+{% endblock %}

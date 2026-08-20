@@ -1,0 +1,221 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Simulator — KPI Chat{% endblock %}
+
+{% block topbar_title %}Chat Simulator{% endblock %}
+
+{% block topbar_actions %}
+  <span class="text-muted text-sm">Sends real POSTs to <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:11px;">/api/webhook/incoming/</code></span>
+{% endblock %}
+
+{% block content %}
+
+<div class="sim-layout">
+
+  <!-- Contact List -->
+  <div class="sim-contacts">
+    <div class="sim-contacts-header">
+      <div class="sim-contacts-title">Chats</div>
+    </div>
+    <div class="sim-contacts-list" id="contact-list">
+      {% for p in phones %}
+      <div class="sim-contact-item {% if forloop.first %}active{% endif %}"
+           data-phone="{{ p.phone }}"
+           data-list="{{ p.list_name }}"
+           onclick="selectContact(this)">
+        <div class="sim-contact-avatar">{{ p.phone|slice:"-2:" }}</div>
+        <div class="sim-contact-info">
+          <div class="sim-contact-phone">{{ p.phone }}</div>
+          <div class="sim-contact-list">{{ p.list_name }}</div>
+        </div>
+      </div>
+      {% empty %}
+      <div style="padding:20px; color:#888; font-size:13px; text-align:center;">
+        No phones configured.
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Chat Area -->
+  <div class="sim-chat">
+    <div class="sim-chat-header" id="chat-header">
+      <div class="sim-header-avatar" id="header-avatar">--</div>
+      <div class="sim-header-info">
+        <div class="sim-header-name" id="header-name">
+          {% if phones %}{{ phones.0.phone }}{% else %}No contact selected{% endif %}
+        </div>
+        <div class="sim-header-sub">KPI Reporter</div>
+      </div>
+    </div>
+
+    <div class="sim-messages" id="chat-box">
+      <!-- Messages injected here by JS -->
+      <div class="typing-indicator" id="typing-indicator">
+        <div class="typing-dot"></div>
+        <div class="typing-dot"></div>
+        <div class="typing-dot"></div>
+      </div>
+    </div>
+
+    <div class="sim-input-bar">
+      <input class="sim-input" type="text" id="message" dir="auto"
+             placeholder="Type a message (Urdu / Roman Urdu / English)…">
+      <button class="sim-send-btn" id="send" type="button" title="Send">&#9658;</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── State ────────────────────────────────────────────────────
+const chatBox        = document.getElementById("chat-box");
+const typingIndicator= document.getElementById("typing-indicator");
+const messageInput   = document.getElementById("message");
+const sendButton     = document.getElementById("send");
+const headerName     = document.getElementById("header-name");
+const headerAvatar   = document.getElementById("header-avatar");
+
+// Track last-seen reply id per phone so switching doesn't replay history.
+const lastSeen   = {};
+const renderedIds = new Set();  // reply IDs already shown — prevents duplicate bubbles
+let activePhone = "";
+let polling = false;  // guard: prevents two concurrent polls from both rendering the same reply
+
+// ── Contact selection ────────────────────────────────────────
+function selectContact(el) {
+  document.querySelectorAll(".sim-contact-item").forEach(i => i.classList.remove("active"));
+  el.classList.add("active");
+
+  const phone    = el.dataset.phone;
+  const listName = el.dataset.list;
+  activePhone = phone;
+
+  headerName.textContent   = phone;
+  headerAvatar.textContent = phone.slice(-2);
+
+  // Clear messages (keep typing indicator at end)
+  while (chatBox.firstChild !== typingIndicator) {
+    chatBox.removeChild(chatBox.firstChild);
+  }
+  typingIndicator.classList.remove("visible");
+  renderedIds.clear();
+}
+
+// ── Bubble factory ───────────────────────────────────────────
+function addBubble(text, direction, time) {
+  const div  = document.createElement("div");
+  div.className = "bubble " + direction;
+  div.dir = "auto";
+  div.textContent = text;
+
+  const meta = document.createElement("div");
+  meta.className = "bubble-meta";
+
+  if (time) {
+    const t = document.createElement("span");
+    t.className = "time";
+    t.textContent = time;
+    meta.appendChild(t);
+  }
+
+  if (direction === "out") {
+    const tick = document.createElement("span");
+    tick.className = "tick";
+    tick.textContent = "✓✓";
+    meta.appendChild(tick);
+  }
+
+  div.appendChild(meta);
+
+  // Insert before typing indicator
+  chatBox.insertBefore(div, typingIndicator);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+function showTyping()  { typingIndicator.classList.add("visible");    chatBox.scrollTop = chatBox.scrollHeight; }
+function hideTyping()  { typingIndicator.classList.remove("visible"); }
+
+// ── Seed lastSeen to avoid replaying old messages ────────────
+async function initLastSeen(phone) {
+  try {
+    const res  = await fetch(`{% url 'dashboard:simulator_poll' %}?phone=${encodeURIComponent(phone)}&after_id=0`);
+    if (!res.ok) return;  // leave undefined — poll will retry next tick
+    const data = await res.json();
+    const replies = data.replies || [];
+    lastSeen[phone] = replies.length ? replies[replies.length - 1].id : 0;
+  } catch (_) {
+    // Network error — leave lastSeen undefined so poll retries next tick
+    // (falling back to 0 would flood all historical messages)
+  }
+}
+
+// ── Poll for new replies ─────────────────────────────────────
+async function poll() {
+  if (!activePhone || polling) return;
+  if (lastSeen[activePhone] === undefined) { await initLastSeen(activePhone); return; }
+  polling = true;
+  try {
+    const res  = await fetch(`{% url 'dashboard:simulator_poll' %}?phone=${encodeURIComponent(activePhone)}&after_id=${lastSeen[activePhone]}`);
+    const data = await res.json();
+    for (const reply of data.replies || []) {
+      if (renderedIds.has(reply.id)) continue;  // already shown — skip
+      renderedIds.add(reply.id);
+      hideTyping();
+      addBubble(reply.message, "in", reply.created_at);
+      lastSeen[activePhone] = reply.id;
+    }
+  } catch (_) { /* network hiccup — silently retry */ }
+  finally {
+    polling = false;
+  }
+}
+
+// ── Send message ─────────────────────────────────────────────
+async function send() {
+  if (!activePhone) return;
+  const message = messageInput.value.trim();
+  if (!message) return;
+  if (lastSeen[activePhone] === undefined) await initLastSeen(activePhone);
+
+  addBubble(message, "out", new Date().toLocaleTimeString());
+  messageInput.value = "";
+  sendButton.disabled = true;
+  showTyping();
+
+  try {
+    const res = await fetch("/api/webhook/incoming/", {
+      method : "POST",
+      headers: { "Content-Type": "application/json" },
+      body   : JSON.stringify({ phone_number: activePhone, message }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      hideTyping();
+      addBubble("⚠ " + (err.error || `HTTP ${res.status}`), "in");
+    }
+  } catch (e) {
+    hideTyping();
+    addBubble("⚠ Network error: " + e, "in");
+  } finally {
+    sendButton.disabled = false;
+    poll();
+  }
+}
+
+// ── Event listeners ──────────────────────────────────────────
+sendButton.addEventListener("click", send);
+messageInput.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+
+// ── Boot ─────────────────────────────────────────────────────
+(function boot() {
+  const first = document.querySelector(".sim-contact-item");
+  if (first) {
+    activePhone = first.dataset.phone;
+    headerName.textContent   = activePhone;
+    headerAvatar.textContent = activePhone.slice(-2);
+    initLastSeen(activePhone);
+  }
+  setInterval(poll, 2000);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,183 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Turn {{ turn.turn_number }} — {{ turn.phone_number }}{% endblock %}
+
+{% block topbar_title %}Turn {{ turn.turn_number }} Detail{% endblock %}
+
+{% block topbar_actions %}
+  <a class="btn btn-ghost" href="{% url 'dashboard:submission_detail' turn.phone_number %}">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    Back to Submission
+  </a>
+{% endblock %}
+
+{% block content %}
+
+<!-- Page Header -->
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Turn {{ turn.turn_number }}</h1>
+    <div class="page-subtitle">{{ turn.phone_number }}</div>
+  </div>
+</div>
+
+<!-- Meta Cards -->
+<div class="meta-cards">
+  <div class="meta-card">
+    <div class="meta-card-label">Timestamp</div>
+    <div class="meta-card-value text-sm">{{ turn.created_at|date:"Y-m-d H:i:s" }}</div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">Case Detected</div>
+    <div class="meta-card-value"><span class="pill {{ turn.case_detected }}">{{ turn.case_detected }}</span></div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">Duration</div>
+    <div class="meta-card-value">
+      <span class="timing-badge">{{ turn.duration_ms|default_if_none:"?" }} ms</span>
+    </div>
+  </div>
+  <div class="meta-card">
+    <div class="meta-card-label">LLM Tokens</div>
+    <div class="meta-card-value">
+      <span class="token-badge">{{ turn.llm_tokens_used|default_if_none:"?" }}</span>
+    </div>
+  </div>
+  {% if turn.error %}
+  <div class="meta-card" style="border-color: #fca5a5; background: #fff5f5;">
+    <div class="meta-card-label" style="color: var(--color-danger);">Error</div>
+    <div class="meta-card-value text-sm" style="color: var(--color-danger);">{{ turn.error }}</div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Messages -->
+<div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:24px;">
+  <div class="card">
+    <div class="card-header">
+      <span class="card-header-title">Incoming Message</span>
+      <span class="pill IN">IN</span>
+    </div>
+    <div class="card-body">
+      <div class="urdu" style="font-size:16px;">{{ turn.incoming_message }}</div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header">
+      <span class="card-header-title">Reply Sent</span>
+      <span class="pill OUT">OUT</span>
+    </div>
+    <div class="card-body">
+      <div class="urdu" style="font-size:16px;">{{ turn.reply_sent }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Node Flow -->
+<div class="section-header">
+  <div class="section-title">Node Flow</div>
+</div>
+<div class="card" style="margin-bottom:24px;">
+  <div class="card-body">
+    <div class="node-chips">
+      {% for node in turn.nodes_executed %}
+      <span class="node-chip">{{ node }}</span>
+      {% if not forloop.last %}<span class="node-arrow">→</span>{% endif %}
+      {% empty %}
+      <span class="text-muted text-sm">No nodes recorded</span>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Extracted KPIs -->
+<div class="section-header">
+  <div class="section-title">Extracted KPIs</div>
+</div>
+<div class="card" style="margin-bottom:24px;">
+  <div class="card-body" style="padding:0;">
+    <pre>{{ extracted_pretty }}</pre>
+  </div>
+</div>
+
+<!-- Node Execution Timeline -->
+<div class="section-header">
+  <div class="section-title">Node Execution Timeline</div>
+  <span class="text-muted text-sm">{{ traces|length }} node{{ traces|length|pluralize }}</span>
+</div>
+
+{% if traces %}
+<ul class="timeline" style="margin-bottom:24px;">
+  {% for trace in traces %}
+  <li class="timeline-item">
+    <div class="timeline-dot">{{ forloop.counter }}</div>
+    <div class="timeline-card">
+      <div class="timeline-card-header">
+        <span class="timeline-node-name">{{ trace.node }}</span>
+        {% if trace.duration_ms %}
+        <span class="timing-badge">{{ trace.duration_ms }} ms</span>
+        {% endif %}
+      </div>
+      <div class="timeline-card-body">
+        <details>
+          <summary>State delta</summary>
+          <pre>{{ trace.delta_pretty }}</pre>
+        </details>
+      </div>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card" style="margin-bottom:24px;">
+  <div class="table-empty">
+    <div class="table-empty-icon">📊</div>
+    <p>No node trace data for this turn.</p>
+  </div>
+</div>
+{% endif %}
+
+<!-- LLM Calls -->
+<div class="section-header">
+  <div class="section-title">LLM Calls</div>
+  <span class="text-muted text-sm">{{ calls|length }} call{{ calls|length|pluralize }}</span>
+</div>
+
+{% if calls %}
+<div class="llm-calls-grid">
+  {% for call in calls %}
+  <div class="llm-call-card">
+    <div class="llm-call-header">
+      <span class="llm-purpose">{{ call.purpose }}</span>
+      {% if call.duration_ms %}
+      <span class="timing-badge">{{ call.duration_ms }} ms</span>
+      {% endif %}
+      {% if call.tokens %}
+      <span class="token-badge">{{ call.tokens }} tokens</span>
+      {% endif %}
+      {% if call.error %}
+      <span class="pill ERROR">{{ call.error }}</span>
+      {% endif %}
+    </div>
+    <div class="llm-call-body">
+      <details open>
+        <summary>Prompt</summary>
+        <pre>{{ call.prompt }}</pre>
+      </details>
+      <details open style="margin-top:10px;">
+        <summary>Response</summary>
+        <pre>{{ call.response }}</pre>
+      </details>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <div class="table-empty">
+    <div class="table-empty-icon">🤖</div>
+    <p>No LLM calls in this turn.</p>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}
